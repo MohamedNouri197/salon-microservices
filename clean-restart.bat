@@ -1,0 +1,13 @@
+@echo off
+echo Performing clean restart...
+
+echo Stopping all services...
+docker-compose down -v
+
+echo Removing old images...
+docker-compose down --rmi all
+
+echo Building and starting all services...
+docker-compose up --build
+
+pause
