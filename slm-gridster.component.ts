@@ -89,12 +89,12 @@ export class SlmGridsterComponent implements OnChanges {
 
   initGridStack() {
     const gridOptions: NgGridStackOptions = {
-      column: this.columnsGrid ? this.columnsGrid : 4 ,
+      column: this.columnsGrid ? this.columnsGrid : 4,
       cellHeight: this.displayMode ? 80 : 233,
-      float: !this.previewMode, // En mode preview, désactiver le float pour maintenir les positions
+      float: false, // Toujours désactiver le float pour maintenir les positions exactes
       columnOpts: {
         breakpointForWindow: true,
-        layout: this.previewMode ? 'moveScale' : this.compact, // Utiliser moveScale en preview pour préserver les positions
+        layout: 'list', // Toujours utiliser 'list' pour préserver les positions
       },
       draggable: {
         handle: '.grid-stack-drag-handle',
@@ -104,11 +104,13 @@ export class SlmGridsterComponent implements OnChanges {
         handles: 'e',
         autoHide: this.displayMode ? true : false,
       },
-      disableResize: this.displayMode || this.previewMode, // Désactiver resize en preview
+      disableResize: this.displayMode || this.previewMode,
       alwaysShowResizeHandle: this.displayMode ? true : false,
-      acceptWidgets: '.draggableItem',
-      disableDrag: this.displayMode || this.previewMode, // Désactiver drag en preview
-      staticGrid: this.previewMode, // Grid statique en mode preview
+      acceptWidgets: this.previewMode ? false : '.draggableItem', // Pas d'acceptation en preview
+      disableDrag: this.displayMode || this.previewMode,
+      staticGrid: this.previewMode, // Grid complètement statique en preview
+      animate: false, // Désactiver les animations pour éviter les réorganisations
+      removeTimeout: 0, // Pas de délai pour la suppression
     };
 
     this.grid = GridStack.init(gridOptions, this.gridRef.nativeElement);
@@ -116,10 +118,8 @@ export class SlmGridsterComponent implements OnChanges {
     // Ne pas écouter les changements en mode preview
     if (!this.previewMode) {
       this.grid.on('change', (event, items) => {
-        console.log(items)
-        if (this.compact === 'compact' && !this.previewMode) {
-          this.grid.compact('list'); 
-        }
+        console.log('Grid change event:', items);
+        // Ne pas compacter automatiquement
         this.itemsUpdated.emit(items);
       });
 
@@ -136,6 +136,8 @@ export class SlmGridsterComponent implements OnChanges {
 
 
   updateGridStack() {
+    console.log('UpdateGridStack called with items:', this.items);
+    console.log('Preview mode:', this.previewMode);
 
     if (!this.items || this.items.length === 0) {
       const defaultWidget = this.createPlaceholderWidget();
@@ -150,37 +152,62 @@ export class SlmGridsterComponent implements OnChanges {
         `;
       }
     } else {
-      const widgets: GridStackWidget[] = this.items.map(item => ({
-        w: item.w !== undefined ? item.w : 1,
-        h: item.h !== undefined ? item.h : 1,
-        x: item.x !== undefined ? item.x : 0, // Préserver la position x
-        y: item.y !== undefined ? item.y : 0, // Préserver la position y
-        id: item.id ? item.fieldColumnConfig.fieldId : item.fieldColumnConfig.fieldId,
-        fieldColumnConfig: item.fieldColumnConfig,
-      }));
+      // Assurer que chaque item a des positions valides
+      const widgets: GridStackWidget[] = this.items.map((item, index) => {
+        const widget = {
+          w: item.w !== undefined && item.w > 0 ? item.w : 2,
+          h: item.h !== undefined && item.h > 0 ? item.h : 1,
+          x: item.x !== undefined && item.x >= 0 ? item.x : 0,
+          y: item.y !== undefined && item.y >= 0 ? item.y : 0,
+          id: item.id || item.fieldColumnConfig.fieldId,
+          fieldColumnConfig: item.fieldColumnConfig,
+          noMove: this.previewMode || this.displayMode, // Empêcher le mouvement en preview
+          noResize: this.previewMode || this.displayMode, // Empêcher le redimensionnement en preview
+        };
+        
+        console.log(`Widget ${index}:`, widget);
+        return widget;
+      });
 
-      console.log('Loading widgets:', widgets);
-      this.grid.load(widgets);
+      console.log('Loading widgets with preserved positions:', widgets);
       
-      // Ne pas compacter en mode preview pour préserver les positions
-      if (this.compact === 'compact' && !this.previewMode) {
-        this.grid.compact(); 
-      }
-     
+      // Charger les widgets sans compactage
+      this.grid.load(widgets, false); // false = ne pas ajouter/supprimer, juste charger
+      
+      // IMPORTANT: Désactiver complètement le compactage
+      this.grid.compact(false);
+      
+      // Forcer les positions exactes après le chargement
       setTimeout(() => {
-        if (!this.previewMode) {
+        widgets.forEach(widget => {
+          const node = this.grid.engine.nodes.find(n => n.id === widget.id);
+          if (node) {
+            // Forcer la position exacte
+            this.grid.update(widget.id, {
+              x: widget.x,
+              y: widget.y,
+              w: widget.w,
+              h: widget.h
+            });
+          }
+        });
+        
+        if (!this.previewMode && !this.displayMode) {
           this.grid?.engine?.nodes.forEach(node => {
             this.grid?.enableResize(true);
           });
         }
-      }, 100);
+      }, 50);
 
+      // Render les composants
       this.items.forEach(item => {
-        const id = item.id ? item.id : item.fieldColumnConfig.fieldId;
-        const gridItemElement = this.gridRef.nativeElement.querySelector(`[gs-id='${id}']`);
-        if (gridItemElement) {
-          this.renderFieldBuilderComponent(item, gridItemElement);
-        }
+        const id = item.id || item.fieldColumnConfig.fieldId;
+        setTimeout(() => {
+          const gridItemElement = this.gridRef.nativeElement.querySelector(`[gs-id='${id}']`);
+          if (gridItemElement) {
+            this.renderFieldBuilderComponent(item, gridItemElement);
+          }
+        }, 100);
       });
     }
   }

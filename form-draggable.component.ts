@@ -94,6 +94,11 @@ export class FormDraggableComponent implements OnInit {
   ngOnInit() {
     this.getFormTypeParameterCode(this.formConfigurationType);
     this.initForm();
+    
+    // Charger les positions sauvegardées
+    setTimeout(() => {
+      this.loadPositionsFromStorage();
+    }, 100);
    }
 resetComponentState() {
     // Reset internal state
@@ -182,6 +187,31 @@ resetComponentState() {
     this.selectedTab = tabs[this.activeIndex];
     this.currentTab.emit(this.selectedTab);
     this.tabService.setCurrentTab(this.selectedTab);
+    
+    // En mode preview, forcer la préservation des positions
+    if (this.previewMode) {
+      this.ensurePositionsArePreserved();
+    }
+  }
+
+  private ensurePositionsArePreserved() {
+    console.log('Ensuring positions are preserved for preview mode');
+    
+    // Synchroniser les positions entre items et itemsByTab
+    Object.keys(this.itemsByTab).forEach(tabKey => {
+      this.itemsByTab[tabKey].forEach(tabItem => {
+        const mainItem = this.items?.find(i => i.fieldColumnConfig?.fieldId === tabItem.fieldColumnConfig?.fieldId);
+        if (mainItem) {
+          // Copier les positions du main item vers le tab item
+          tabItem.x = mainItem.x !== undefined ? mainItem.x : tabItem.x;
+          tabItem.y = mainItem.y !== undefined ? mainItem.y : tabItem.y;
+          tabItem.w = mainItem.w !== undefined ? mainItem.w : tabItem.w;
+          tabItem.h = mainItem.h !== undefined ? mainItem.h : tabItem.h;
+        }
+      });
+    });
+    
+    console.log('Positions synchronized:', this.itemsByTab);
   }
 
   showPreviewDialog() {
@@ -390,45 +420,127 @@ resetComponentState() {
   }
 
   onItemsUpdated(items: GridStackItemModel[]) {
+    console.log('onItemsUpdated called with:', items);
+    
     if (items) {
-    items.forEach(updatedItem => {
-      const itemToUpdate = this.items.find(i => i.fieldColumnConfig.fieldId === updatedItem.id);
-      if (itemToUpdate) {
-        itemToUpdate.x = updatedItem.x;
-        itemToUpdate.y = updatedItem.y;
-        itemToUpdate.w = updatedItem.w;
-        itemToUpdate.h = updatedItem.h;
-      }
-      
-      // Aussi mettre à jour dans itemsByTab pour préserver les positions
-      Object.keys(this.itemsByTab).forEach(tabKey => {
-        const tabItem = this.itemsByTab[tabKey].find(i => i.fieldColumnConfig.fieldId === updatedItem.id);
-        if (tabItem) {
-          tabItem.x = updatedItem.x;
-          tabItem.y = updatedItem.y;
-          tabItem.w = updatedItem.w;
-          tabItem.h = updatedItem.h;
+      items.forEach(updatedItem => {
+        console.log(`Updating item ${updatedItem.id} with positions:`, {
+          x: updatedItem.x,
+          y: updatedItem.y,
+          w: updatedItem.w,
+          h: updatedItem.h
+        });
+        
+        // Mettre à jour dans la liste principale
+        const itemToUpdate = this.items.find(i => i.fieldColumnConfig.fieldId === updatedItem.id);
+        if (itemToUpdate) {
+          itemToUpdate.x = updatedItem.x;
+          itemToUpdate.y = updatedItem.y;
+          itemToUpdate.w = updatedItem.w;
+          itemToUpdate.h = updatedItem.h;
+          console.log('Updated main item:', itemToUpdate);
         }
+        
+        // Mettre à jour dans itemsByTab pour préserver les positions
+        Object.keys(this.itemsByTab).forEach(tabKey => {
+          const tabItem = this.itemsByTab[tabKey].find(i => i.fieldColumnConfig.fieldId === updatedItem.id);
+          if (tabItem) {
+            tabItem.x = updatedItem.x;
+            tabItem.y = updatedItem.y;
+            tabItem.w = updatedItem.w;
+            tabItem.h = updatedItem.h;
+            console.log(`Updated tab item in ${tabKey}:`, tabItem);
+          }
+        });
       });
-    });
-    this.itemsToUpdate.emit(this.items);
+      
+      // Sauvegarder les positions dans le localStorage pour persistance
+      this.savePositionsToStorage();
+      this.itemsToUpdate.emit(this.items);
+    }
   }
+
+  private savePositionsToStorage() {
+    try {
+      const positionsData = {
+        items: this.items.map(item => ({
+          fieldId: item.fieldColumnConfig.fieldId,
+          x: item.x,
+          y: item.y,
+          w: item.w,
+          h: item.h
+        })),
+        itemsByTab: this.itemsByTab,
+        timestamp: Date.now()
+      };
+      localStorage.setItem('gridPositions', JSON.stringify(positionsData));
+      console.log('Positions saved to storage:', positionsData);
+    } catch (error) {
+      console.error('Error saving positions to storage:', error);
+    }
+  }
+
+  private loadPositionsFromStorage() {
+    try {
+      const savedData = localStorage.getItem('gridPositions');
+      if (savedData) {
+        const positionsData = JSON.parse(savedData);
+        console.log('Loading positions from storage:', positionsData);
+        
+        // Appliquer les positions sauvegardées
+        if (positionsData.items && this.items) {
+          positionsData.items.forEach(savedItem => {
+            const item = this.items.find(i => i.fieldColumnConfig.fieldId === savedItem.fieldId);
+            if (item) {
+              item.x = savedItem.x;
+              item.y = savedItem.y;
+              item.w = savedItem.w;
+              item.h = savedItem.h;
+            }
+          });
+        }
+        
+        return true;
+      }
+    } catch (error) {
+      console.error('Error loading positions from storage:', error);
+    }
+    return false;
   }
 
   getPreservedPositionItems(tabInternalCode: string): any[] {
     const tabItems = this.itemsByTab[tabInternalCode] || [];
     
+    console.log(`Getting preserved positions for tab ${tabInternalCode}:`, tabItems);
+    
     // Créer une copie des items avec positions préservées
-    return tabItems.map(item => ({
-      ...item,
-      // S'assurer que les positions sont définies
-      x: item.x !== undefined ? item.x : 0,
-      y: item.y !== undefined ? item.y : 0,
-      w: item.w !== undefined ? item.w : 2,
-      h: item.h !== undefined ? item.h : 1,
-      // Ajouter un identifiant unique si nécessaire
-      id: item.id || item.fieldColumnConfig.fieldId
-    }));
+    const preservedItems = tabItems.map((item, index) => {
+      // Chercher les positions dans l'item principal si elles ne sont pas dans l'item du tab
+      const mainItem = this.items?.find(i => i.fieldColumnConfig?.fieldId === item.fieldColumnConfig?.fieldId);
+      
+      const preservedItem = {
+        ...item,
+        // Priorité: item du tab, puis item principal, puis valeurs par défaut
+        x: item.x !== undefined ? item.x : (mainItem?.x !== undefined ? mainItem.x : 0),
+        y: item.y !== undefined ? item.y : (mainItem?.y !== undefined ? mainItem.y : 0),
+        w: item.w !== undefined ? item.w : (mainItem?.w !== undefined ? mainItem.w : 2),
+        h: item.h !== undefined ? item.h : (mainItem?.h !== undefined ? mainItem.h : 1),
+        id: item.id || item.fieldColumnConfig?.fieldId || `item-${index}`
+      };
+      
+      console.log(`Item ${index} preserved:`, {
+        fieldId: preservedItem.fieldColumnConfig?.fieldId,
+        x: preservedItem.x,
+        y: preservedItem.y,
+        w: preservedItem.w,
+        h: preservedItem.h
+      });
+      
+      return preservedItem;
+    });
+    
+    console.log('Final preserved items:', preservedItems);
+    return preservedItems;
   }
    toggleMenu(event: MouseEvent) {
   this.onAddTabAction(event);
