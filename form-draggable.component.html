@@ -1,0 +1,53 @@
+<p-tabView #tabview (onChange)="onTabChange($event)"
+  *ngIf="(!isEmpty(itemsByTab) || addTabsAction) && dataReady && !previewMode" [(activeIndex)]="activeIndex"
+  [controlClose]="true" (onClose)="onCloseTabAction($event)" orientation="top" styleClass="pt-2">
+  <p-tabPanel *ngFor="let tab of sortTabs(itemsByTab)" header="{{getTabLabel(tab)}}" [closable]="!displayMode"
+    [closable]="!displayMode">
+    <div class="grid">
+      <div class="col-12">
+
+        <slm-gridster [displayMode]="displayMode" [items]="itemsByTab[tab]" [form]="form"
+          [formConfigurationType]="formConfigurationType" (isDropEvent)="onDropItem.emit({dropEvent: $event, tabInternalCode: tab})" [columnsGrid]="columns"
+          (valueChanges)="onValueChanges($event)" (inputBlur)="onInputBlur($event)" (inputFocus)="onInputFocus($event)"
+          (onDeleteItem)="onDeleteItemAction($event, tab)" [finderCustomDisplayValueKey]="finderCustomDisplayValueKey"
+          (createConsolidationEntity)="consolidationEntity($event)" (itemsUpdated)="onItemsUpdated($event)"
+          [previewMode]="false"></slm-gridster>
+      </div>
+    </div>
+  </p-tabPanel>
+
+  <p-tabPanel *ngIf="!displayMode">
+    <ng-template pTemplate="header" #customTabButton>
+
+      <button  class="p-button p-button-icon-only p-button-action"
+        (click)="$event.stopPropagation(); toggleMenu($event)">
+        <span class="fa-light fa-fw fa-add"></span>
+      </button>
+
+    </ng-template>
+  </p-tabPanel>
+</p-tabView>
+<p-menu #menu [model]="availableTabs" [popup]="true" (click)="onAddTabAction($event)" appendTo="body" />
+
+<p-tabView *ngIf="previewMode" [(activeIndex)]="activeIndex" (onChange)="onTabChange($event)" [controlClose]="true"
+  orientation="top" styleClass="pt-2">
+  <p-tabPanel *ngFor="let tab of sortTabs(itemsByTab)" [closable]="false" header="{{getTabLabel(tab)}}"
+    [closable]="false">
+    <div class="grid">
+      <div class="col-12">
+        <slm-gridster [displayMode]="true" [items]="getPreservedPositionItems(tab)" [form]="form"
+          [formConfigurationType]="formConfigurationType"
+          (isDropEvent)="onDropItem.emit({dropEvent: $event, tabInternalCode: tab})" [columnsGrid]="columns"
+          (valueChanges)="onValueChanges($event)" (inputBlur)="onInputBlur($event)" (inputFocus)="onInputFocus($event)"
+          (onDeleteItem)="onDeleteItemAction($event, tab)" [finderCustomDisplayValueKey]="finderCustomDisplayValueKey"
+          (createConsolidationEntity)="consolidationEntity($event)" (itemsUpdated)="onItemsUpdated($event)"
+          [previewMode]="true"></slm-gridster>
+      </div>
+    </div>
+  </p-tabPanel>
+</p-tabView>
+<slm-gridster *ngIf="displayMode && isEmpty(itemsByTab) && dataReady" [formConfigurationType]="formConfigurationType"
+  [items]="items" [form]="form" (isDropEvent)="onDropItem.emit({dropEvent: $event, tabInternalCode: tab})"
+  [columnsGrid]="columns" (valueChanges)="onValueChanges($event)" (inputBlur)="onInputBlur($event)"
+  [displayMode]="displayMode" (inputFocus)="onInputFocus($event)" (onDeleteItem)="onDeleteItemAction($event, tab)"
+  [finderCustomDisplayValueKey]="finderCustomDisplayValueKey"   (createConsolidationEntity)="consolidationEntity($event)"></slm-gridster>
